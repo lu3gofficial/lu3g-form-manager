@@ -625,7 +625,103 @@
 		return wrap;
 	}
 
+	/* ------------------------------------------------------------ richieste: selezione, cestino, ripristino */
+
+	function changeSubmissions( data, btn, done ) {
+		busy( btn, true );
+		call( 'submissions_change', data ).then( function ( d ) {
+			toast( d.message );
+			if ( done ) {
+				done();
+			}
+			setTimeout( function () {
+				location.reload();
+			}, 900 );
+		} ).catch( function ( err ) {
+			toast( err.message, true );
+			busy( btn, false );
+		} );
+	}
+
+	var bulk = page.querySelector( '[data-bulk]' );
+	if ( bulk ) {
+		var picks = Array.prototype.slice.call( page.querySelectorAll( '[data-pick]' ) );
+		var pickAll = page.querySelector( '[data-pick-all]' );
+		var bulkAll = bulk.querySelector( '[data-bulk-all]' );
+		var bulkQuery = JSON.parse( bulk.getAttribute( 'data-query' ) );
+		var everything = false; // true: tutte le richieste trovate, anche quelle delle altre pagine
+
+		var picked = function () {
+			return picks.filter( function ( c ) {
+				return c.checked;
+			} );
+		};
+		var refreshBulk = function () {
+			var n = picked().length;
+			var count = everything ? bulkQuery.total : n;
+			pickAll.checked = n === picks.length;
+			pickAll.indeterminate = n > 0 && n < picks.length;
+			picks.forEach( function ( c ) {
+				c.closest( 'tr' ).classList.toggle( 'is-picked', c.checked );
+			} );
+			bulk.classList.toggle( 'is-open', n > 0 );
+			if ( n ) {
+				bulk.querySelector( '[data-bulk-count]' ).textContent = 1 === count ? t.selected1 : t.selected.replace( '%d', count );
+			}
+			if ( bulkAll ) {
+				bulkAll.hidden = everything || n < picks.length;
+			}
+		};
+		pickAll.addEventListener( 'change', function () {
+			everything = false;
+			picks.forEach( function ( c ) {
+				c.checked = pickAll.checked;
+			} );
+			refreshBulk();
+		} );
+		picks.forEach( function ( c ) {
+			c.addEventListener( 'change', function () {
+				everything = false;
+				refreshBulk();
+			} );
+		} );
+		if ( bulkAll ) {
+			bulkAll.addEventListener( 'click', function () {
+				everything = true;
+				refreshBulk();
+			} );
+		}
+		bulk.addEventListener( 'click', function ( e ) {
+			var btn = e.target.closest( '[data-bulk-act]' );
+			if ( ! btn ) {
+				return;
+			}
+			var act = btn.getAttribute( 'data-bulk-act' );
+			var n = everything ? bulkQuery.total : picked().length;
+			var ask = 'delete' === act ? t.remove_sure : ( everything && 'trash' === act ? t.trash_all : '' );
+			if ( ask && ! window.confirm( ask.replace( '%d', n ) ) ) {
+				return;
+			}
+			var data = { act: act };
+			if ( everything ) {
+				data.query = bulkQuery;
+			} else {
+				data.ids = picked().map( function ( c ) {
+					return c.value;
+				} );
+			}
+			changeSubmissions( data, btn );
+		} );
+		refreshBulk(); // il browser può ricordare le caselle dopo un ricaricamento
+	}
+
 	page.addEventListener( 'click', function ( e ) {
+		var back = e.target.closest( '[data-restore]' );
+		if ( back ) {
+			changeSubmissions( { act: 'restore', ids: [ back.getAttribute( 'data-restore' ) ] }, back );
+			return;
+		}
+
 		var sub = e.target.closest( '[data-submission]' );
 		if ( sub ) {
 			call( 'submission_view', { id: sub.getAttribute( 'data-submission' ) } ).then( function ( r ) {
@@ -633,29 +729,18 @@
 				( r.fields || [] ).forEach( function ( f ) {
 					pairs.push( [ f.label || f.id, f.value ] );
 				} );
-				pairs.push( [ 'IP', r.ip ], [ 'Browser', r.user_agent ] );
+				pairs.push( [ 'IP', r.ip ], [ 'Browser', r.user_agent ], [ t.in_trash, r.trashed ], [ t.expires, r.expires ] );
 				var node = detail( 'Richiesta #' + r.id, pairs );
 				var actions = document.createElement( 'div' );
 				actions.className = 'fm-detail__actions';
-				var del = document.createElement( 'button' );
-				del.type = 'button';
-				del.className = 'fm-btn';
-				del.textContent = 'Elimina';
-				del.addEventListener( 'click', function () {
-					if ( ! window.confirm( t.confirm ) ) {
-						return;
-					}
-					call( 'submission_delete', { id: r.id } ).then( function ( d ) {
-						toast( d.message );
-						closeModal();
-						setTimeout( function () {
-							location.reload();
-						}, 600 );
-					} ).catch( function ( err ) {
-						toast( err.message, true );
-					} );
+				var btn = document.createElement( 'button' );
+				btn.type = 'button';
+				btn.className = 'fm-btn';
+				btn.textContent = r.trashed ? t.restore : t.trash;
+				btn.addEventListener( 'click', function () {
+					changeSubmissions( { act: r.trashed ? 'restore' : 'trash', ids: [ r.id ] }, btn, closeModal );
 				} );
-				actions.appendChild( del );
+				actions.appendChild( btn );
 				node.appendChild( actions );
 				openModal( node );
 			} ).catch( function ( err ) {

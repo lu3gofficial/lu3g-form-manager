@@ -37,6 +37,13 @@ Elementor Pro salva ogni invio in `{prefix}e_submissions` e `{prefix}e_submissio
 La scheda Richieste lo legge (anche gli invii di prima dell'installazione) e "Sposta nel cestino" usa lo stato `trash` di
 Elementor. Se l'archivio non c'è, si vedono le richieste raccolte dal plugin.
 
+## Cestino delle richieste (dalla 1.7.0)
+Le richieste cestinate si ripristinano entro 30 giorni (`EMPTY_TRASH_DAYS` di WordPress), poi si cancellano da sole.
+- **Raccolte dal plugin**: colonna `trashed` (UTC) in `lu3g_fm_submissions`; la cancellazione è nel cron giornaliero.
+- **Archivio di Elementor**: stato `trash` e `updated_at_gmt` aggiornato, come fa Elementor, che cancella da solo quelle
+  scadute (evento `wp_scheduled_delete`); il cron del plugin lo fa dove la raccolta degli invii è spenta.
+- Le due fonti sono separate: cestinare un invio in una non tocca la copia nell'altra.
+
 ## Come si aggancia a Elementor Pro (invio)
 Flusso di un invio in Elementor Pro (verificato sul codice della 4.4, `Ajax_Handler::ajax_send_form`):
 validazione → `elementor_pro/forms/record/actions_before` → `elementor_pro/forms/submit_actions` (dalla 4.0.3) →
@@ -73,7 +80,7 @@ Rispondi a (email LU3G) e nell'URL della thank you page (valori codificati).
   "Bloccato dalla rete". La rete blocca i campi con "Blocca sui siti".
 - Network Admin → LU3G Form: form di tutti i siti (colonna Sito, filtro, richieste, stato webhook, link alla gestione
   nel sito), richieste di tutti i siti con export CSV, impostazioni di rete. Permessi: `manage_network_options` per la
-  rete, `manage_options` per il sito.
+  rete, `manage_options` per il sito; le sole richieste si vedono con `edit_posts` (filtro `lu3g_fm_view_capability`).
 - Scansione: cache per sito; "Riscansiona la rete" a blocchi di 10 siti; cron giornaliero su 20 siti con cache vecchia.
 
 ## Limiti noti
@@ -105,6 +112,7 @@ Rispondi a (email LU3G) e nell'URL della thank you page (valori codificati).
    con esito, dati inviati e risposta; "Reinvia" la rimanda. Nell'elenco la colonna Webhook mostra l'ultimo esito.
 7. **Richieste**: scheda Richieste → "Archivio di Elementor" mostra anche gli invii vecchi; ricerca, date, Dettaglio,
    Esporta CSV (si apre in Excel).
+   **Cestino**: seleziona una o più righe → Sposta nel cestino → Cestino → Ripristina.
 8. **Retention**: Impostazioni → mesi; le richieste più vecchie spariscono al passaggio giornaliero del cron.
 9. **Multisite**: attiva in rete, crea un sito nuovo (le tabelle compaiono), imposta i valori di rete e blocca un campo,
    controlla nelle Impostazioni del sito le etichette; Network Admin → LU3G Form → "Riscansiona la rete", Richieste,

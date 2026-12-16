@@ -4,7 +4,7 @@ Requires at least: 6.0
 Tested up to: 7.1
 Requires PHP: 7.4
 Requires Plugins: elementor
-Stable tag: 1.6.0
+Stable tag: 1.7.0
 License: GPLv2 or later
 
 Tutti i form di Elementor Pro in un unico pannello: destinatari, thank you page, webhook, richieste ed email personalizzate.
@@ -14,6 +14,9 @@ Tutti i form di Elementor Pro in un unico pannello: destinatari, thank you page,
 Gestisce i form di Elementor Pro senza aprire Elementor. Richiede Elementor Pro (email personalizzate: 4.0.3 o successivo). Compatibile con Multisite.
 
 == Changelog ==
+
+= 1.7.0 =
+* Richieste: selezione di una, più o tutte le richieste, cestino con ripristino e cancellazione automatica dopo 30 giorni. Richieste visibili anche a editor, autori, collaboratori e gestori negozio.
 
 = 1.6.0 =
 * Tolto il tracciamento per Google Tag Manager della 1.5.0: il plugin non carica più nulla nel sito.

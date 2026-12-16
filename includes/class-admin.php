@@ -1,13 +1,14 @@
 <?php
 /**
- * Pannello del singolo sito (permesso manage_options).
+ * Pannello del singolo sito. Amministratori (manage_options): tutto. Staff (edit_posts: editor, autori, collaboratori,
+ * gestori negozio…): solo le richieste, da vedere, esportare, cestinare e ripristinare. Sottoscrittori e clienti: niente.
  *
  * - Voce "Form" nel menu LU3G se c'è LU3G Hub, altrimenti voce propria "LU3G Form" col logo.
  * - Schede: Form (elenco + "Riscansiona"), Richieste (tutte, con ricerca, date, dettaglio, export CSV),
  *   Webhook (log con "Reinvia"), Impostazioni (template email, webhook di default, retention; su Multisite ogni campo
  *   dice se è ereditato dalla rete, personalizzato o bloccato).
  * - Scheda del form (?form=chiave): Email Admin, Email Utente, Thank you page, Webhook, Richieste.
- * - Azioni via admin-ajax "lu3g_fm" (nonce + manage_options); export CSV via admin-post "lu3g_fm_export".
+ * - Azioni via admin-ajax "lu3g_fm" (nonce + permessi, vedi STAFF_OPS); export CSV via admin-post "lu3g_fm_export".
  */
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -18,6 +19,22 @@ final class LU3G_FM_Admin {
 
 	const PAGE = 'lu3g-form-manager';
 	const CAP  = 'manage_options';
+
+	/** Azioni permesse anche a chi vede solo le richieste (l'eliminazione definitiva resta agli amministratori). */
+	const STAFF_OPS = array( 'submission_view', 'submissions_change' );
+
+	/** Permesso per vedere le richieste: edit_posts esclude sottoscrittori e clienti, cioè chi può registrarsi da solo. */
+	private static function view_cap() {
+		return current_user_can( self::CAP ) ? self::CAP : (string) apply_filters( 'lu3g_fm_view_capability', 'edit_posts' );
+	}
+
+	private static function can_view() {
+		return current_user_can( self::view_cap() );
+	}
+
+	private static function can_manage() {
+		return current_user_can( self::CAP );
+	}
 
 	public static function init() {
 		add_action( 'admin_menu', array( __CLASS__, 'menu' ), 20 );
@@ -33,10 +50,10 @@ final class LU3G_FM_Admin {
 	public static function menu() {
 		global $admin_page_hooks;
 		if ( isset( $admin_page_hooks['lu3g-hub'] ) ) {
-			$hook = add_submenu_page( 'lu3g-hub', 'LU3G Form Manager', __( 'Form', 'lu3g-form-manager' ), self::CAP, self::PAGE, array( __CLASS__, 'render' ) );
+			$hook = add_submenu_page( 'lu3g-hub', 'LU3G Form Manager', self::can_manage() ? __( 'Form', 'lu3g-form-manager' ) : __( 'Richieste dei form', 'lu3g-form-manager' ), self::view_cap(), self::PAGE, array( __CLASS__, 'render' ) );
 		} else {
 			$svg  = (string) file_get_contents( LU3G_FM_PATH . 'assets/lu3g-icon.svg' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents
-			$hook = add_menu_page( 'LU3G Form Manager', 'LU3G Form', self::CAP, self::PAGE, array( __CLASS__, 'render' ), 'data:image/svg+xml;base64,' . base64_encode( $svg ), 58 ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_encode
+			$hook = add_menu_page( 'LU3G Form Manager', 'LU3G Form', self::view_cap(), self::PAGE, array( __CLASS__, 'render' ), 'data:image/svg+xml;base64,' . base64_encode( $svg ), 58 ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_encode
 		}
 		add_action( 'load-' . $hook, array( __CLASS__, 'load' ) );
 	}
@@ -73,7 +90,18 @@ final class LU3G_FM_Admin {
 					'i18n'  => array(
 						'error'   => __( 'Qualcosa è andato storto. Ricarica la pagina e riprova.', 'lu3g-form-manager' ),
 						'saved'   => __( 'Salvato.', 'lu3g-form-manager' ),
-						'confirm' => __( 'Eliminare questa richiesta? Non si recupera.', 'lu3g-form-manager' ),
+						'trash'       => __( 'Sposta nel cestino', 'lu3g-form-manager' ),
+						'restore'     => __( 'Ripristina', 'lu3g-form-manager' ),
+						'remove'      => __( 'Elimina definitivamente', 'lu3g-form-manager' ),
+						'selected1'   => __( '1 selezionata', 'lu3g-form-manager' ),
+						/* translators: %d: numero di richieste */
+						'selected'    => __( '%d selezionate', 'lu3g-form-manager' ),
+						/* translators: %d: numero di richieste */
+						'trash_all'   => __( 'Spostare nel cestino tutte le %d richieste trovate?', 'lu3g-form-manager' ),
+						/* translators: %d: numero di richieste */
+						'remove_sure' => __( 'Eliminare definitivamente le richieste selezionate (%d)? Non si recuperano.', 'lu3g-form-manager' ),
+						'in_trash'    => __( 'Nel cestino dal', 'lu3g-form-manager' ),
+						'expires'     => __( 'Si cancella il', 'lu3g-form-manager' ),
 						'pick'    => __( 'Scegli il logo', 'lu3g-form-manager' ),
 					),
 				),
@@ -85,14 +113,16 @@ final class LU3G_FM_Admin {
 	/* ------------------------------------------------------------------ pagine */
 
 	public static function render() {
-		if ( ! current_user_can( self::CAP ) ) {
+		if ( ! self::can_view() ) {
 			return;
 		}
 		$key = isset( $_GET['form'] ) ? sanitize_text_field( wp_unslash( $_GET['form'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
 		$tab = isset( $_GET['tab'] ) ? sanitize_key( wp_unslash( $_GET['tab'] ) ) : 'forms'; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
 
 		echo '<div class="wrap lu3g-fm"><h1 class="screen-reader-text">LU3G Form Manager</h1><hr class="wp-header-end">';
-		if ( '' !== $key ) {
+		if ( ! self::can_manage() ) {
+			self::page_staff();
+		} elseif ( '' !== $key ) {
 			$form = LU3G_FM_Scanner::form( $key );
 			if ( $form ) {
 				self::page_form( $form );
@@ -140,6 +170,18 @@ final class LU3G_FM_Admin {
 			);
 		}
 		echo '</nav>';
+	}
+
+	/** Pagina per lo staff: solo le richieste di tutti i form. */
+	private static function page_staff() {
+		self::hero(
+			__( 'Richieste dei form', 'lu3g-form-manager' ),
+			__( 'Le richieste arrivate dai form del sito.', 'lu3g-form-manager' ),
+			array( __( 'Richieste salvate', 'lu3g-form-manager' ) => array_sum( wp_list_pluck( LU3G_FM_DB::counts_any(), 'n' ) ) )
+		);
+		echo '<div class="fm-staff">';
+		self::section_submissions( '' );
+		echo '</div>';
 	}
 
 	private static function page_main( $tab ) {
@@ -612,7 +654,16 @@ final class LU3G_FM_Admin {
 			$q['form_key'] = sanitize_text_field( wp_unslash( $_GET['fk'] ) ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended
 		}
 		$src   = LU3G_FM_DB::source( isset( $_GET['src'] ) ? sanitize_key( wp_unslash( $_GET['src'] ) ) : '' ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended
-		$res   = LU3G_FM_DB::query_any( $q, $src );
+		$trash = isset( $_GET['view'] ) && 'trash' === $_GET['view']; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		$q['trash'] = $trash;
+		$res        = LU3G_FM_DB::query_any( $q, $src );
+		if ( ! $res['rows'] && $res['total'] ) {
+			// Pagina rimasta vuota (es. cestinate tutte quelle dell'ultima): si mostra l'ultima che c'è.
+			$q['page'] = (int) ceil( $res['total'] / 25 );
+			$res       = LU3G_FM_DB::query_any( $q, $src );
+		}
+		$other = LU3G_FM_DB::query_any( array( 'form_key' => $key, 'trash' => ! $trash, 'per_page' => 1 ), $src )['total'];
+		$here  = $q['search'] || $q['from'] || $q['to'] || $q['form_key'] !== $key ? LU3G_FM_DB::query_any( array( 'form_key' => $key, 'trash' => $trash, 'per_page' => 1 ), $src )['total'] : $res['total'];
 		$forms = LU3G_FM_Scanner::forms();
 		$base  = '' !== $key ? array( 'form' => $key, 'tab' => 'submissions' ) : array( 'tab' => 'submissions' );
 
@@ -628,7 +679,20 @@ final class LU3G_FM_Admin {
 		}
 		$base['src'] = $src;
 
-		echo '<div class="fm-card"><form class="fm-filters" method="get" action="' . esc_url( admin_url( 'admin.php' ) ) . '">';
+		// Vista: richieste attive o cestino della fonte scelta.
+		echo '<div class="fm-card"><nav class="fm-views" aria-label="' . esc_attr__( 'Vista', 'lu3g-form-manager' ) . '">';
+		foreach ( array( '' => __( 'Richieste', 'lu3g-form-manager' ), 'trash' => __( 'Cestino', 'lu3g-form-manager' ) ) as $vk => $vl ) {
+			$cur = ( 'trash' === $vk ) === $trash;
+			printf( '<a href="%1$s"%2$s>%3$s <span>%4$s</span></a>', esc_url( self::url( array_merge( $base, '' !== $vk ? array( 'view' => $vk ) : array() ) ) ), $cur ? ' aria-current="page"' : '', esc_html( $vl ), esc_html( number_format_i18n( $cur ? $here : $other ) ) );
+		}
+		echo '</nav>';
+		if ( $trash ) {
+			$base['view'] = 'trash';
+			/* translators: %d: giorni */
+			echo '<p class="fm-help">' . esc_html( sprintf( __( 'Le richieste restano nel cestino %d giorni, poi si cancellano da sole. Fino ad allora puoi ripristinarle.', 'lu3g-form-manager' ), LU3G_FM_DB::trash_days() ) ) . '</p>';
+		}
+
+		echo '<form class="fm-filters" method="get" action="' . esc_url( admin_url( 'admin.php' ) ) . '">';
 		foreach ( array_merge( array( 'page' => self::PAGE ), $base ) as $k => $v ) {
 			echo '<input type="hidden" name="' . esc_attr( $k ) . '" value="' . esc_attr( $v ) . '">';
 		}
@@ -644,15 +708,15 @@ final class LU3G_FM_Admin {
 		echo '<label>' . esc_html__( 'al', 'lu3g-form-manager' ) . ' <input type="date" name="to" value="' . esc_attr( $q['to'] ) . '"></label>';
 		echo '<button class="fm-btn">' . esc_html__( 'Filtra', 'lu3g-form-manager' ) . '</button>';
 		echo '<input type="hidden" name="src" value="' . esc_attr( $src ) . '">';
-		$export = wp_nonce_url( add_query_arg( array( 'action' => 'lu3g_fm_export', 'fk' => $q['form_key'], 's' => $q['search'], 'from' => $q['from'], 'to' => $q['to'], 'src' => $src ), admin_url( 'admin-post.php' ) ), 'lu3g_fm_export' );
+		$export = wp_nonce_url( add_query_arg( array( 'action' => 'lu3g_fm_export', 'fk' => $q['form_key'], 's' => $q['search'], 'from' => $q['from'], 'to' => $q['to'], 'src' => $src, 'view' => $trash ? 'trash' : '' ), admin_url( 'admin-post.php' ) ), 'lu3g_fm_export' );
 		echo '<a class="fm-btn fm-btn--primary" href="' . esc_url( $export ) . '"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v12M6 10l6 6 6-6M5 20h14"/></svg>' . esc_html__( 'Esporta CSV', 'lu3g-form-manager' ) . '</a>';
 		echo '</form>';
 
 		if ( ! $res['rows'] ) {
-			echo '<p class="fm-empty">' . esc_html__( 'Nessuna richiesta.', 'lu3g-form-manager' ) . '</p></div>';
+			echo '<p class="fm-empty">' . esc_html( $trash && ! $here ? __( 'Il cestino è vuoto.', 'lu3g-form-manager' ) : __( 'Nessuna richiesta.', 'lu3g-form-manager' ) ) . '</p></div>';
 			return;
 		}
-		echo '<div class="fm-table-wrap"><table class="fm-table"><thead><tr><th>' . esc_html__( 'Data', 'lu3g-form-manager' ) . '</th>' . ( '' === $key ? '<th>' . esc_html__( 'Form', 'lu3g-form-manager' ) . '</th>' : '' ) . '<th>' . esc_html__( 'Anteprima', 'lu3g-form-manager' ) . '</th><th></th></tr></thead><tbody>';
+		echo '<div class="fm-table-wrap"><table class="fm-table"><thead><tr><th class="fm-pick"><input type="checkbox" data-pick-all aria-label="' . esc_attr__( 'Seleziona tutte le richieste della pagina', 'lu3g-form-manager' ) . '"></th><th>' . esc_html__( 'Data', 'lu3g-form-manager' ) . '</th>' . ( '' === $key ? '<th>' . esc_html__( 'Form', 'lu3g-form-manager' ) . '</th>' : '' ) . '<th>' . esc_html__( 'Anteprima', 'lu3g-form-manager' ) . '</th>' . ( $trash ? '<th>' . esc_html__( 'Si cancella il', 'lu3g-form-manager' ) . '</th>' : '' ) . '<th></th></tr></thead><tbody>';
 		foreach ( $res['rows'] as $i => $r ) {
 			$fields  = json_decode( (string) $r['fields'], true );
 			$preview = array();
@@ -660,18 +724,46 @@ final class LU3G_FM_Admin {
 				$v         = is_array( $f['value'] ?? '' ) ? implode( ', ', $f['value'] ) : (string) ( $f['value'] ?? '' );
 				$preview[] = wp_html_excerpt( $v, 60, '…' );
 			}
+			$when = wp_date( 'd/m/Y H:i', strtotime( $r['created'] . ' UTC' ) );
+			$left = '';
+			if ( $trash ) {
+				$days = max( 0, (int) ceil( ( strtotime( $r['expires'] . ' UTC' ) - time() ) / DAY_IN_SECONDS ) );
+				/* translators: %d: giorni */
+				$left = '<td class="fm-nowrap">' . esc_html( wp_date( 'd/m/Y', strtotime( $r['expires'] . ' UTC' ) ) ) . '<small>' . esc_html( sprintf( _n( 'tra %d giorno', 'tra %d giorni', $days, 'lu3g-form-manager' ), $days ) ) . '</small></td>';
+			}
 			printf(
-				'<tr style="--i:%1$d"><td class="fm-nowrap">%2$s</td>%3$s<td>%4$s</td><td class="fm-actions"><button type="button" class="fm-btn fm-btn--small" data-submission="%5$s">%6$s</button></td></tr>',
+				'<tr style="--i:%1$d"><td class="fm-pick"><input type="checkbox" data-pick value="%5$s" aria-label="%7$s"></td><td class="fm-nowrap">%2$s</td>%3$s<td>%4$s</td>%8$s<td class="fm-actions">%9$s<button type="button" class="fm-btn fm-btn--small" data-submission="%5$s">%6$s</button></td></tr>',
 				(int) $i,
-				esc_html( wp_date( 'd/m/Y H:i', strtotime( $r['created'] . ' UTC' ) ) ),
+				esc_html( $when ),
 				'' === $key ? '<td>' . esc_html( $r['form_name'] ) . '</td>' : '',
 				esc_html( implode( ' · ', array_filter( $preview ) ) ),
 				esc_attr( (string) $r['id'] ),
-				esc_html__( 'Dettaglio', 'lu3g-form-manager' )
+				esc_html__( 'Dettaglio', 'lu3g-form-manager' ),
+				/* translators: %s: data e ora */
+				esc_attr( sprintf( __( 'Seleziona la richiesta del %s', 'lu3g-form-manager' ), $when ) ),
+				$left, // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escapato sopra
+				$trash ? '<button type="button" class="fm-btn fm-btn--small" data-restore="' . esc_attr( (string) $r['id'] ) . '">' . esc_html__( 'Ripristina', 'lu3g-form-manager' ) . '</button> ' : '' // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escapato qui
 			);
 		}
 		echo '</tbody></table></div>';
 		self::pager( $res['total'], $q['page'], 25, array_merge( $base, array_filter( array( 's' => $q['search'], 'from' => $q['from'], 'to' => $q['to'], 'fk' => '' === $key ? $q['form_key'] : '' ) ) ) );
+		echo '</div>';
+
+		// Barra delle azioni: compare quando c'è qualcosa di selezionato. data-query: i filtri, per "seleziona tutte".
+		$query = array( 'src' => $src, 'trash' => $trash, 'form_key' => $q['form_key'], 'search' => $q['search'], 'from' => $q['from'], 'to' => $q['to'], 'total' => $res['total'] );
+		echo '<div class="fm-bulk" data-bulk data-query="' . esc_attr( wp_json_encode( $query ) ) . '" role="region" aria-label="' . esc_attr__( 'Azioni sulle richieste selezionate', 'lu3g-form-manager' ) . '"><span data-bulk-count aria-live="polite"></span>';
+		if ( $res['total'] > count( $res['rows'] ) ) {
+			/* translators: %s: numero di richieste */
+			echo '<button type="button" class="fm-btn fm-btn--light" data-bulk-all hidden>' . esc_html( sprintf( __( 'Seleziona tutte le %s', 'lu3g-form-manager' ), number_format_i18n( $res['total'] ) ) ) . '</button>';
+		}
+		if ( $trash ) {
+			if ( self::can_manage() ) {
+				echo '<button type="button" class="fm-btn fm-btn--light" data-bulk-act="delete">' . esc_html__( 'Elimina definitivamente', 'lu3g-form-manager' ) . '</button>';
+			}
+			echo '<button type="button" class="fm-btn" data-bulk-act="restore">' . esc_html__( 'Ripristina', 'lu3g-form-manager' ) . '</button>';
+		} else {
+			echo '<button type="button" class="fm-btn" data-bulk-act="trash"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/></svg>' . esc_html__( 'Sposta nel cestino', 'lu3g-form-manager' ) . '</button>';
+		}
 		echo '</div>';
 	}
 
@@ -850,7 +942,7 @@ final class LU3G_FM_Admin {
 		check_ajax_referer( 'lu3g_fm', 'nonce' );
 		$op = isset( $_POST['op'] ) ? sanitize_key( wp_unslash( $_POST['op'] ) ) : '';
 
-		if ( ! current_user_can( self::CAP ) ) {
+		if ( ! self::can_manage() && ! ( self::can_view() && in_array( $op, self::STAFF_OPS, true ) ) ) {
 			wp_send_json_error( array( 'message' => __( 'Non hai i permessi per questa operazione.', 'lu3g-form-manager' ) ), 403 );
 		}
 		$data = isset( $_POST['data'] ) ? json_decode( wp_unslash( $_POST['data'] ), true ) : array(); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- sanificato dove si usa
@@ -933,17 +1025,14 @@ final class LU3G_FM_Admin {
 				}
 				$row['fields'] = json_decode( (string) $row['fields'], true );
 				$row['when']   = wp_date( 'd/m/Y H:i:s', strtotime( $row['created'] . ' UTC' ) );
+				foreach ( array( 'trashed', 'expires' ) as $k ) {
+					$row[ $k ] = $row[ $k ] ? wp_date( 'd/m/Y', strtotime( $row[ $k ] . ' UTC' ) ) : '';
+				}
 				wp_send_json_success( $row );
 				break;
 
-			case 'submission_delete':
-				$sid = (string) ( $data['id'] ?? '' );
-				if ( 0 === strpos( $sid, 'e' ) ) {
-					LU3G_FM_DB::trash_elementor_submission( absint( substr( $sid, 1 ) ) );
-					wp_send_json_success( array( 'message' => __( 'Spostata nel cestino degli Invii di Elementor (da lì si recupera).', 'lu3g-form-manager' ) ) );
-				}
-				LU3G_FM_DB::delete_submission( absint( $sid ) );
-				wp_send_json_success( array( 'message' => __( 'Richiesta eliminata.', 'lu3g-form-manager' ) ) );
+			case 'submissions_change':
+				self::change_submissions( $data );
 				break;
 
 			case 'elementor_save':
@@ -1006,6 +1095,73 @@ final class LU3G_FM_Admin {
 	}
 
 	/**
+	 * Cestina, ripristina o elimina le richieste scelte.
+	 * $data: act (trash | restore | delete) e ids ("e12" = archivio di Elementor, "12" = plugin), oppure query: i filtri
+	 * della pagina, per agire su tutte le richieste trovate e non solo su quelle visibili.
+	 */
+	private static function change_submissions( array $data ) {
+		$act = (string) ( $data['act'] ?? '' );
+		if ( ! in_array( $act, array( 'trash', 'restore', 'delete' ), true ) ) {
+			wp_send_json_error( array( 'message' => __( 'Azione sconosciuta.', 'lu3g-form-manager' ) ) );
+		}
+		if ( 'delete' === $act && ! self::can_manage() ) {
+			wp_send_json_error( array( 'message' => __( 'Solo un amministratore può eliminare definitivamente le richieste.', 'lu3g-form-manager' ) ), 403 );
+		}
+		$ids = array( 'elementor' => array(), 'lu3g' => array() );
+		if ( isset( $data['query'] ) && is_array( $data['query'] ) ) {
+			$q   = array_map( 'sanitize_text_field', array_filter( $data['query'], 'is_scalar' ) );
+			$src = LU3G_FM_DB::source( $q['src'] ?? '' );
+			$res = LU3G_FM_DB::query_any(
+				array(
+					'form_key' => $q['form_key'] ?? '',
+					'search'   => $q['search'] ?? '',
+					'from'     => $q['from'] ?? '',
+					'to'       => $q['to'] ?? '',
+					'trash'    => 'trash' !== $act, // si cestina dall'elenco, si ripristina e si elimina dal cestino
+					'ids'      => true,
+				),
+				$src
+			);
+			// Se nel frattempo è arrivata (o sparita) una richiesta, non si tocca niente che l'utente non ha visto.
+			if ( (int) ( $q['total'] ?? 0 ) !== count( $res['rows'] ) ) {
+				wp_send_json_error( array( 'message' => __( 'Nel frattempo l\'elenco è cambiato: ricarica la pagina e riprova.', 'lu3g-form-manager' ) ) );
+			}
+			$ids[ $src ] = $res['rows'];
+		} else {
+			foreach ( array_filter( (array) ( $data['ids'] ?? array() ), 'is_scalar' ) as $id ) {
+				$id = (string) $id;
+				if ( 0 === strpos( $id, 'e' ) ) {
+					$ids['elementor'][] = substr( $id, 1 );
+				} else {
+					$ids['lu3g'][] = $id;
+				}
+			}
+		}
+		$n = 0;
+		foreach ( $ids as $src => $list ) {
+			$done = $list ? LU3G_FM_DB::change( $act, $list, $src ) : 0;
+			if ( false === $done ) {
+				wp_send_json_error( array( 'message' => __( 'Il database ha dato un errore: ricarica la pagina e controlla l\'elenco.', 'lu3g-form-manager' ) ) );
+			}
+			$n += $done;
+		}
+		if ( ! $n ) {
+			wp_send_json_error( array( 'message' => __( 'Nessuna richiesta da cambiare: ricarica la pagina.', 'lu3g-form-manager' ) ) );
+		}
+		if ( 'trash' === $act ) {
+			/* translators: %d: numero di richieste */
+			$msg = _n( '%d richiesta spostata nel cestino.', '%d richieste spostate nel cestino.', $n, 'lu3g-form-manager' );
+		} elseif ( 'restore' === $act ) {
+			/* translators: %d: numero di richieste */
+			$msg = _n( '%d richiesta ripristinata.', '%d richieste ripristinate.', $n, 'lu3g-form-manager' );
+		} else {
+			/* translators: %d: numero di richieste */
+			$msg = _n( '%d richiesta eliminata definitivamente.', '%d richieste eliminate definitivamente.', $n, 'lu3g-form-manager' );
+		}
+		wp_send_json_success( array( 'message' => sprintf( $msg, $n ) ) );
+	}
+
+	/**
 	 * Dopo un salvataggio in Elementor: le vecchie modifiche "a runtime" della 1.0/1.1 su email e thank you page
 	 * vengono tolte (ora vale quello che c'è in Elementor) e la scansione si aggiorna (es. nome del form).
 	 */
@@ -1045,7 +1201,7 @@ final class LU3G_FM_Admin {
 	 * Una colonna per ogni campo (unione dei campi delle righe esportate).
 	 */
 	public static function export() {
-		if ( ! current_user_can( self::CAP ) || ! check_admin_referer( 'lu3g_fm_export' ) ) {
+		if ( ! self::can_view() || ! check_admin_referer( 'lu3g_fm_export' ) ) {
 			wp_die( esc_html__( 'Non hai i permessi per questa operazione.', 'lu3g-form-manager' ) );
 		}
 		$res = LU3G_FM_DB::query_any(
@@ -1055,6 +1211,7 @@ final class LU3G_FM_Admin {
 				'from'     => isset( $_GET['from'] ) ? sanitize_text_field( wp_unslash( $_GET['from'] ) ) : '',
 				'to'       => isset( $_GET['to'] ) ? sanitize_text_field( wp_unslash( $_GET['to'] ) ) : '',
 				'per_page' => 0,
+				'trash'    => isset( $_GET['view'] ) && 'trash' === $_GET['view'],
 			),
 			isset( $_GET['src'] ) ? sanitize_key( wp_unslash( $_GET['src'] ) ) : ''
 		);
@@ -1084,7 +1241,7 @@ final class LU3G_FM_Admin {
 		$out = fopen( 'php://output', 'w' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen
 		fwrite( $out, "\xEF\xBB\xBF" ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite
 		$head = array_merge( $site ? array( 'Sito' ) : array(), array( 'Data', 'Form', 'Pagina' ), $cols, array( 'IP' ) );
-		fputcsv( $out, $head, ';' );
+		fputcsv( $out, $head, ';', '"', '\\' );
 		foreach ( $rows as $r ) {
 			$line = $site ? array( $r['site'] ) : array();
 			$line = array_merge( $line, array( wp_date( 'd/m/Y H:i', strtotime( $r['created'] . ' UTC' ) ), $r['form_name'], $r['page_url'] ) );
@@ -1094,7 +1251,7 @@ final class LU3G_FM_Admin {
 				$line[] = preg_match( '/^[=+\-@]/', $v ) ? "'" . $v : $v;
 			}
 			$line[] = $r['ip'];
-			fputcsv( $out, $line, ';' );
+			fputcsv( $out, $line, ';', '"', '\\' );
 		}
 		fclose( $out ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
 		exit;

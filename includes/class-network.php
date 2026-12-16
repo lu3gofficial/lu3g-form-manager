@@ -81,7 +81,11 @@ final class LU3G_FM_Network {
 
 	/** Il plugin ha già le sue tabelle in questo sito? (se attivato solo su alcuni siti, gli altri no) */
 	private static function has_tables() {
-		return (bool) get_option( 'lu3g_fm_db' );
+		$db = get_option( 'lu3g_fm_db' );
+		if ( $db && LU3G_FM_DB::VERSION !== $db ) {
+			LU3G_FM_DB::install(); // sito non ancora visitato dopo un aggiornamento del plugin: colonne nuove
+		}
+		return (bool) $db;
 	}
 
 	/* ------------------------------------------------------------------ pagina */

@@ -1,5 +1,13 @@
 # Registro delle modifiche
 
+## 1.7.0
+- **Richieste: selezione e cestino.** Ogni riga ha una casella; quella in alto seleziona tutta la pagina e, se le richieste sono di più, "Seleziona tutte le N" prende tutte quelle trovate con i filtri. Da lì "Sposta nel cestino".
+- **Cestino** con conteggio, in tutte e due le fonti (archivio di Elementor e richieste raccolte dal plugin) e nella scheda Richieste di ogni form: "Ripristina" su una riga o su più richieste, data in cui si cancellano, "Elimina definitivamente" con conferma.
+- **Cancellazione automatica dopo 30 giorni** nel cestino, come WordPress ed Elementor.
+- Corretto: le richieste dell'archivio di Elementor cestinate dal plugin non aggiornavano la data, quindi quelle più vecchie di 30 giorni venivano cancellate da Elementor già il giorno dopo. Quelle ancora nel cestino ripartono da 30 giorni al momento dell'aggiornamento.
+- **Richieste visibili a tutto lo staff**: editor, autori, collaboratori, gestori negozio e ogni ruolo che può scrivere contenuti (`edit_posts`) vedono le richieste, le esportano, le cestinano e le ripristinano. Impostazioni, email, webhook ed eliminazione definitiva restano agli amministratori. Sottoscrittori e clienti non vedono nulla. Il permesso si cambia col filtro `lu3g_fm_view_capability`.
+- "Elimina" sulle richieste raccolte dal plugin non è più immediato: passano dal cestino. Le richieste cestinate non compaiono nei conteggi, nell'export CSV e nel pannello di rete (dal cestino si può esportare a parte).
+
 ## 1.6.0
 - Tolto il **tracciamento per Google Tag Manager** introdotto nella 1.5.0: via la scheda *Tracciamento* dei form, la sezione nelle Impostazioni (sito e rete), lo script nel sito, il codice GTM facoltativo, l'`event_id` nelle richieste e nel webhook e il placeholder `{{event_id}}`. Il plugin torna a non caricare nulla nelle pagine del sito; gli eventi dei form restano a GTM e agli script già presenti nei siti.
 
