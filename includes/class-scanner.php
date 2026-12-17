@@ -150,6 +150,134 @@ final class LU3G_FM_Scanner {
 		);
 	}
 
+	/**
+	 * Campi di un form atomico (Elementor v4, elemento "e-form"), nell'ordine in cui compaiono:
+	 * [ id elemento => [ 'label' =>, 'type' => ] ]. Vuoto se quel post non ha un form atomico con quell'id.
+	 *
+	 * Nei form atomici ogni campo è un elemento a sé e l'archivio di Elementor salva le risposte con l'id dell'elemento
+	 * (es. "1e667af7"). Il nome è nell'elemento etichetta ("e-form-label") collegato al campo: il suo "input-id" è il
+	 * "_cssid" del campo; se il collegamento manca vale l'etichetta nello stesso contenitore.
+	 *
+	 * Questi form non entrano in forms(): le impostazioni sono salvate in un altro formato e da qui non si modificano.
+	 */
+	public static function atomic_fields( $post_id, $element_id ) {
+		static $cache = array();
+		$key = get_current_blog_id() . ':' . (int) $post_id . ':' . $element_id;
+		if ( isset( $cache[ $key ] ) ) {
+			return $cache[ $key ];
+		}
+		$cache[ $key ] = array();
+
+		$data = get_post_meta( (int) $post_id, '_elementor_data', true );
+		if ( is_string( $data ) ) {
+			$data = false !== strpos( $data, '"e-form"' ) ? json_decode( $data, true ) : null;
+		}
+		$form = is_array( $data ) ? self::find_atomic_form( $data, (string) $element_id ) : null;
+		if ( ! $form ) {
+			return array();
+		}
+
+		$labels = array();
+		$found  = array();
+		self::walk_atomic( array( $form ), $labels, $found );
+
+		$used = array();
+		foreach ( $found as $id => $f ) {
+			$label = '' !== $f['cssid'] && isset( $labels[ $f['cssid'] ] ) ? $labels[ $f['cssid'] ] : $f['near'];
+			// Etichetta troppo lunga per fare da nome (es. il testo della privacy): meglio il "name" del campo, se c'è.
+			if ( '' === $label || mb_strlen( $label ) > 60 ) {
+				$name  = ucfirst( trim( str_replace( array( '-', '_' ), ' ', $f['name'] ) ) );
+				$label = '' !== $name ? $name : wp_html_excerpt( $label, 60, '…' );
+			}
+			if ( '' === $label ) {
+				$label = '' !== $f['cssid'] ? $f['cssid'] : $id;
+			}
+			// Due campi con lo stesso nome finirebbero nella stessa colonna del CSV.
+			$used[ $label ] = ( $used[ $label ] ?? 0 ) + 1;
+			$cache[ $key ][ $id ] = array(
+				'label' => $used[ $label ] > 1 ? $label . ' (' . $used[ $label ] . ')' : $label,
+				'type'  => $f['type'],
+			);
+		}
+		return $cache[ $key ];
+	}
+
+	private static function find_atomic_form( array $elements, $id ) {
+		foreach ( $elements as $el ) {
+			if ( ! is_array( $el ) ) {
+				continue;
+			}
+			if ( isset( $el['id'] ) && (string) $el['id'] === $id && 'e-form' === ( $el['elType'] ?? '' ) ) {
+				return $el;
+			}
+			$in = ! empty( $el['elements'] ) && is_array( $el['elements'] ) ? self::find_atomic_form( $el['elements'], $id ) : null;
+			if ( $in ) {
+				return $in;
+			}
+		}
+		return null;
+	}
+
+	/** Raccoglie le etichette (per id del campo collegato) e i campi di un form atomico. */
+	private static function walk_atomic( array $elements, array &$labels, array &$found ) {
+		static $types = array(
+			'e-form-textarea'    => 'textarea',
+			'e-form-select'      => 'select',
+			'e-form-checkbox'    => 'checkbox',
+			'e-form-file-upload' => 'upload',
+		);
+		static $skip = array( 'e-form-label', 'e-form-submit-button', 'e-form-honeypot' );
+
+		$free = array(); // etichette di questo contenitore senza campo collegato
+		$mine = array(); // campi di questo contenitore
+		foreach ( $elements as $el ) {
+			if ( ! is_array( $el ) ) {
+				continue;
+			}
+			$w = (string) ( $el['widgetType'] ?? '' );
+			$s = isset( $el['settings'] ) && is_array( $el['settings'] ) ? $el['settings'] : array();
+			if ( 'e-form-label' === $w ) {
+				$text = self::atomic_label( self::atomic_value( $s['text'] ?? '' ) );
+				$for  = self::atomic_value( $s['input-id'] ?? '' );
+				if ( '' !== $for ) {
+					$labels[ $for ] = $text;
+				} else {
+					$free[] = $text;
+				}
+			} elseif ( 0 === strpos( $w, 'e-form-' ) && ! in_array( $w, $skip, true ) && isset( $el['id'] ) ) {
+				$type = self::atomic_value( $s['type'] ?? '' );
+				$id   = (string) $el['id'];
+				$mine[]       = $id;
+				$found[ $id ] = array(
+					'cssid' => self::atomic_value( $s['_cssid'] ?? '' ),
+					'name'  => sanitize_text_field( self::atomic_value( $s['name'] ?? '' ) ),
+					'type'  => $types[ $w ] ?? ( '' !== $type ? sanitize_key( $type ) : 'text' ),
+					'near'  => '',
+				);
+			}
+			if ( ! empty( $el['elements'] ) && is_array( $el['elements'] ) ) {
+				self::walk_atomic( $el['elements'], $labels, $found );
+			}
+		}
+		if ( 1 === count( $free ) && 1 === count( $mine ) ) {
+			$found[ $mine[0] ]['near'] = $free[0];
+		}
+	}
+
+	/** Valore di un'impostazione atomica: { "$$type": ..., "value": ... }, anche annidata (testo con "content"). */
+	private static function atomic_value( $v ) {
+		for ( $i = 0; $i < 6 && is_array( $v ); $i++ ) {
+			$v = $v['value'] ?? ( $v['content'] ?? '' );
+		}
+		return is_scalar( $v ) ? trim( (string) $v ) : '';
+	}
+
+	/** Testo dell'etichetta senza HTML e senza l'asterisco dei campi obbligatori. */
+	private static function atomic_label( $text ) {
+		$text = html_entity_decode( wp_strip_all_tags( $text, true ), ENT_QUOTES, 'UTF-8' );
+		return trim( preg_replace( '/\s*\*$/', '', $text ) );
+	}
+
 	/** Etichetta leggibile del tipo di contenuto. */
 	public static function type_label( $type ) {
 		$map = array(

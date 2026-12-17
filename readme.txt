@@ -4,7 +4,7 @@ Requires at least: 6.0
 Tested up to: 7.1
 Requires PHP: 7.4
 Requires Plugins: elementor
-Stable tag: 1.7.0
+Stable tag: 1.7.1
 License: GPLv2 or later
 
 Tutti i form di Elementor Pro in un unico pannello: destinatari, thank you page, webhook, richieste ed email personalizzate.
@@ -14,6 +14,9 @@ Tutti i form di Elementor Pro in un unico pannello: destinatari, thank you page,
 Gestisce i form di Elementor Pro senza aprire Elementor. Richiede Elementor Pro (email personalizzate: 4.0.3 o successivo). Compatibile con Multisite.
 
 == Changelog ==
+
+= 1.7.1 =
+* Richieste: i form nuovi di Elementor (v4) mostrano i nomi dei campi al posto dei codici, anche nelle richieste già ricevute e nel CSV.
 
 = 1.7.0 =
 * Richieste: selezione di una, più o tutte le richieste, cestino con ripristino e cancellazione automatica dopo 30 giorni. Richieste visibili anche a editor, autori, collaboratori e gestori negozio.

@@ -1,5 +1,10 @@
 # Registro delle modifiche
 
+## 1.7.1
+- Corretto: nelle richieste dei **form nuovi di Elementor (v4, atomici)** al posto dei nomi dei campi comparivano codici come `1e667af7`. Ora si legge l'etichetta di ogni campo dalla pagina: nel dettaglio e nell'export CSV, anche per le richieste già ricevute e per quelle nel cestino.
+- Un'etichetta troppo lunga (es. il testo della privacy) lascia il posto al nome del campo; l'asterisco dei campi obbligatori non si riporta.
+- I form classici non cambiano. I form atomici non compaiono ancora nell'elenco dei form: destinatari, email e thank you page si cambiano in Elementor.
+
 ## 1.7.0
 - **Richieste: selezione e cestino.** Ogni riga ha una casella; quella in alto seleziona tutta la pagina e, se le richieste sono di più, "Seleziona tutte le N" prende tutte quelle trovate con i filtri. Da lì "Sposta nel cestino".
 - **Cestino** con conteggio, in tutte e due le fonti (archivio di Elementor e richieste raccolte dal plugin) e nella scheda Richieste di ogni form: "Ripristina" su una riga o su più richieste, data in cui si cancellano, "Elimina definitivamente" con conferma.

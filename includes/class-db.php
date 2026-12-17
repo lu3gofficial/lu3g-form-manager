@@ -454,6 +454,12 @@ final class LU3G_FM_DB {
 		$form   = class_exists( 'LU3G_FM_Scanner' ) ? LU3G_FM_Scanner::form( $key ) : null;
 		$labels = $form ? wp_list_pluck( $form['fields'], 'label', 'id' ) : array();
 		$types  = $form ? wp_list_pluck( $form['fields'], 'type', 'id' ) : array();
+		if ( ! $form && class_exists( 'LU3G_FM_Scanner' ) ) {
+			// Form atomico (Elementor v4): le chiavi sono gli id degli elementi, i nomi si leggono dalla pagina.
+			$atomic = LU3G_FM_Scanner::atomic_fields( (int) $r['post_id'], (string) $r['element_id'] );
+			$labels = wp_list_pluck( $atomic, 'label' );
+			$types  = wp_list_pluck( $atomic, 'type' );
+		}
 		$fields = array();
 		foreach ( $values as $val ) {
 			$id       = (string) $val['key'];
