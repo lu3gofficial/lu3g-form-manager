@@ -18,13 +18,32 @@ final class LU3G_FM_Scanner {
 
 	const CACHE = 'lu3g_fm_forms';
 
-	/** Form in cache; se la cache non c'è ancora, scansiona. */
+	/** @var array Form già letti in questa richiesta, per sito. */
+	private static $memo = array();
+
+	/**
+	 * Tutti i form del sito: quelli di Elementor (in cache) e, dalla 1.8.0, quelli degli altri plugin di moduli
+	 * (letti ogni volta dai loro dati, vedi LU3G_FM_Sources). Ogni form ha "source": elementor, cf7, jfb…
+	 */
 	public static function forms() {
+		$blog = get_current_blog_id();
+		if ( isset( self::$memo[ $blog ] ) ) {
+			return self::$memo[ $blog ];
+		}
 		$c = get_option( self::CACHE );
 		if ( ! is_array( $c ) || ! isset( $c['forms'] ) ) {
 			$c = self::scan();
 		}
-		return $c['forms'];
+		$forms = array();
+		foreach ( (array) $c['forms'] as $k => $f ) {
+			$f['source'] = 'elementor';
+			$forms[ $k ] = $f;
+		}
+		if ( class_exists( 'LU3G_FM_Sources' ) ) {
+			$forms += LU3G_FM_Sources::forms();
+		}
+		self::$memo[ $blog ] = $forms;
+		return $forms;
 	}
 
 	public static function last_scan() {
@@ -78,6 +97,7 @@ final class LU3G_FM_Scanner {
 			'forms' => $forms,
 		);
 		update_option( self::CACHE, $cache, false );
+		unset( self::$memo[ get_current_blog_id() ] );
 		return $cache;
 	}
 

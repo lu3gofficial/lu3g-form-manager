@@ -200,7 +200,7 @@ final class LU3G_FM_Admin {
 
 		self::hero(
 			__( 'I form del sito', 'lu3g-form-manager' ),
-			__( 'Destinatari, thank you page, webhook ed email di tutti i form di Elementor, senza aprire Elementor.', 'lu3g-form-manager' ),
+			self::sources_lead(),
 			array(
 				__( 'Form trovati', 'lu3g-form-manager' )        => count( $forms ),
 				__( 'Richieste salvate', 'lu3g-form-manager' )   => $total,
@@ -209,7 +209,7 @@ final class LU3G_FM_Admin {
 			'<button type="button" class="fm-btn fm-btn--light" data-rescan><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.9-3.9M4 4v4h4M4 13a8 8 0 0 0 14.9 3.9M20 20v-4h-4"/></svg>' . esc_html__( 'Riscansiona', 'lu3g-form-manager' ) . '</button>'
 		);
 
-		if ( ! LU3G_FM_Settings::can_replace_emails() ) {
+		if ( defined( 'ELEMENTOR_PRO_VERSION' ) && ! LU3G_FM_Settings::can_replace_emails() ) {
 			/* translators: %s: versione di Elementor Pro */
 			echo '<div class="fm-alert"><strong>' . esc_html__( 'Elementor Pro va aggiornato per le email LU3G', 'lu3g-form-manager' ) . '</strong><span>' . esc_html( sprintf( __( 'Con Elementor Pro %s le email personalizzate col template LU3G non sono disponibili (serve la 4.0.3 o successiva). Override dei destinatari, thank you page, webhook e richieste funzionano.', 'lu3g-form-manager' ), ELEMENTOR_PRO_VERSION ) ) . '</span></div>';
 		}
@@ -242,7 +242,7 @@ final class LU3G_FM_Admin {
 	private static function section_forms( $forms, $counts, $status ) {
 		echo '<div class="fm-card">';
 		if ( ! $forms ) {
-			echo '<p class="fm-empty">' . esc_html__( 'Nessun form di Elementor trovato. Se ne hai appena creato uno, premi "Riscansiona".', 'lu3g-form-manager' ) . '</p></div>';
+			echo '<p class="fm-empty">' . esc_html__( 'Nessun form trovato. Se ne hai appena creato uno, premi "Riscansiona".', 'lu3g-form-manager' ) . '</p></div>';
 			return;
 		}
 		$scan = LU3G_FM_Scanner::last_scan();
@@ -251,21 +251,23 @@ final class LU3G_FM_Admin {
 		$i = 0;
 		foreach ( $forms as $key => $f ) {
 			$n     = $counts[ $key ]['n'] ?? 0;
+			$src   = $f['source'] ?? 'elementor';
+			$el    = 'elementor' === $src;
 			$hook  = LU3G_FM_Settings::webhook_for( $key );
 			$st    = $status[ $key ] ?? null;
 			$badge = self::webhook_cell( $f, $hook, $st );
 			printf(
 				'<tr style="--i:%1$d" data-text="%2$s"><td><a class="fm-strong" href="%3$s">%4$s</a>%5$s<small class="fm-mono">%6$s</small></td><td>%7$s <a href="%8$s" target="_blank" rel="noopener" class="fm-link">%9$s ↗</a><small>%10$s</small></td><td>%14$s</td><td class="num">%11$d</td><td>%12$s</td><td class="fm-actions"><a class="fm-btn fm-btn--small" href="%3$s">%13$s</a></td></tr>',
 				(int) $i++,
-				esc_attr( strtolower( $f['name'] . ' ' . $f['post_title'] . ' ' . $f['form_id'] ) ),
+				esc_attr( strtolower( $f['name'] . ' ' . $f['post_title'] . ' ' . $f['form_id'] . ' ' . LU3G_FM_Sources::label( $f['source'] ?? 'elementor' ) ) ),
 				esc_url( self::url( array( 'form' => $key ) ) ),
 				esc_html( $f['name'] ),
 				LU3G_FM_Settings::has_overrides( $key ) ? ' <span class="fm-pill fm-pill--brand">' . esc_html__( 'Personalizzato', 'lu3g-form-manager' ) . '</span>' : '',
-				esc_html( 'ID ' . $f['element_id'] . ( '' !== $f['form_id'] ? ' · ' . $f['form_id'] : '' ) ),
-				esc_html( $f['post_title'] ),
-				esc_url( LU3G_FM_Scanner::edit_url( $f['post_id'] ) ),
-				esc_html__( 'Elementor', 'lu3g-form-manager' ),
-				esc_html( LU3G_FM_Scanner::type_label( $f['post_type'] ) . ( 'publish' !== $f['status'] ? ' · ' . $f['status'] : '' ) ),
+				esc_html( $el ? 'ID ' . $f['element_id'] . ( '' !== $f['form_id'] ? ' · ' . $f['form_id'] : '' ) : 'ID ' . $f['element_id'] ),
+				$el ? esc_html( $f['post_title'] ) : '<span class="fm-pill fm-pill--info">' . esc_html( LU3G_FM_Sources::label( $src ) ) . '</span>',
+				esc_url( $el ? LU3G_FM_Scanner::edit_url( $f['post_id'] ) : $f['edit'] ),
+				esc_html( $el ? __( 'Elementor', 'lu3g-form-manager' ) : __( 'apri', 'lu3g-form-manager' ) ),
+				esc_html( $el ? LU3G_FM_Scanner::type_label( $f['post_type'] ) . ( 'publish' !== $f['status'] ? ' · ' . $f['status'] : '' ) : __( 'Modulo', 'lu3g-form-manager' ) ),
 				(int) $n,
 				$badge, // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- costruito escapato
 				esc_html__( 'Gestisci', 'lu3g-form-manager' ),
@@ -280,6 +282,10 @@ final class LU3G_FM_Admin {
 	/* ------------------------------------------------------------------ scheda del form */
 
 	private static function page_form( array $form ) {
+		if ( 'elementor' !== ( $form['source'] ?? 'elementor' ) ) {
+			self::page_form_native( $form );
+			return;
+		}
 		$key = $form['key'];
 		$cfg = LU3G_FM_Settings::form( $key );
 		$tab = isset( $_GET['tab'] ) ? sanitize_key( wp_unslash( $_GET['tab'] ) ) : 'settings'; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
@@ -378,6 +384,175 @@ final class LU3G_FM_Admin {
 
 		echo '<div class="fm-savebar" data-savebar><span>' . esc_html__( 'Modifiche non salvate', 'lu3g-form-manager' ) . '</span><button type="submit" class="fm-btn fm-btn--primary" data-save>' . esc_html__( 'Salva', 'lu3g-form-manager' ) . '</button></div>';
 		// Gli altri campi del form (delle altre schede) viaggiano nascosti: si salva sempre tutto insieme.
+		echo '<script type="application/json" data-form-cfg>' . wp_json_encode( $cfg ) . '</script>';
+		echo '</form>';
+
+		if ( 'webhook' === $tab ) {
+			self::section_webhooks( $key );
+		}
+	}
+
+	/** Testo sotto il titolo del pannello: i plugin di moduli presenti sul sito. */
+	private static function sources_lead() {
+		$names = array();
+		if ( defined( 'ELEMENTOR_PRO_VERSION' ) ) {
+			$names[] = 'Elementor';
+		}
+		foreach ( array_keys( LU3G_FM_Sources::active() ) as $id ) {
+			$names[] = LU3G_FM_Sources::label( $id );
+		}
+		/* translators: %s: plugin di moduli */
+		return sprintf( __( 'Destinatari, thank you page, webhook ed email di tutti i form del sito (%s), senza aprire i loro editor.', 'lu3g-form-manager' ), implode( ', ', $names ) );
+	}
+
+	/**
+	 * Scheda di un modulo non Elementor (1.8.0): Email (LU3G e, dove il plugin lo permette, modifiche alla sua email),
+	 * Thank you page, Webhook (LU3G, con il log), Richieste. Tutto si salva qui, non nel plugin del modulo.
+	 */
+	private static function page_form_native( array $form ) {
+		$key   = $form['key'];
+		$cfg   = LU3G_FM_Settings::form( $key );
+		$src   = $form['source'];
+		$label = LU3G_FM_Sources::label( $src );
+		$caps  = LU3G_FM_Sources::caps( $src );
+		$tab   = isset( $_GET['tab'] ) ? sanitize_key( wp_unslash( $_GET['tab'] ) ) : 'emails'; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		$tab   = in_array( $tab, array( 'emails', 'redirect', 'webhook', 'submissions' ), true ) ? $tab : 'emails';
+		$cnt   = LU3G_FM_DB::counts_any()[ $key ]['n'] ?? 0;
+
+		self::hero(
+			$form['name'],
+			sprintf(
+				/* translators: 1: plugin del modulo, 2: link */
+				__( 'Modulo di %1$s · %2$s', 'lu3g-form-manager' ),
+				esc_html( $label ),
+				'' !== $form['edit'] ? '<a href="' . esc_url( $form['edit'] ) . '" target="_blank" rel="noopener">' . esc_html( sprintf( /* translators: %s: plugin */ __( 'apri in %s', 'lu3g-form-manager' ), $label ) ) . ' ↗</a>' : ''
+			),
+			array(
+				__( 'Invii', 'lu3g-form-manager' )      => $cnt,
+				__( 'ID modulo', 'lu3g-form-manager' ) => $form['element_id'],
+				__( 'Campi', 'lu3g-form-manager' )      => count( $form['fields'] ),
+			),
+			'<a class="fm-btn fm-btn--light" href="' . esc_url( self::url() ) . '">← ' . esc_html__( 'Tutti i form', 'lu3g-form-manager' ) . '</a>'
+		);
+
+		self::tabs(
+			array(
+				'emails'      => __( 'Email', 'lu3g-form-manager' ),
+				'redirect'    => __( 'Thank you page', 'lu3g-form-manager' ),
+				'webhook'     => __( 'Webhook', 'lu3g-form-manager' ),
+				'submissions' => __( 'Richieste', 'lu3g-form-manager' ),
+			),
+			$tab,
+			array( 'form' => $key )
+		);
+
+		if ( 'submissions' === $tab ) {
+			self::section_submissions( $key );
+			return;
+		}
+
+		echo '<form class="fm-form" data-form-key="' . esc_attr( $key ) . '" data-form' . ( 'redirect' === $tab ? ' data-reload-on-save' : '' ) . ' autocomplete="off">';
+
+		if ( 'emails' === $tab ) {
+			$a      = $cfg['admin'];
+			$native = (string) $form['elementor']['to'];
+			$em     = '{{email}}';
+			foreach ( $form['fields'] as $f ) {
+				if ( 'email' === $f['type'] ) {
+					$em = '{{' . $f['id'] . '}}';
+					break;
+				}
+			}
+			echo '<div class="fm-card fm-card--switch"><div><h3>' . esc_html__( 'Email all\'amministratore col template LU3G', 'lu3g-form-manager' ) . '</h3><p class="fm-help">';
+			echo esc_html(
+				$caps['replace']
+					/* translators: %s: plugin */
+					? sprintf( __( 'Al posto delle email di %s parte un\'email con la grafica LU3G e il testo scritto qui.', 'lu3g-form-manager' ), $label )
+					/* translators: %s: plugin */
+					: sprintf( __( 'Le email impostate in %s restano attive: questa parte in più, con la grafica LU3G e il testo scritto qui.', 'lu3g-form-manager' ), $label )
+			);
+			echo '</p></div>';
+			echo '<input type="hidden" name="admin[mode]" value="' . esc_attr( $a['mode'] ) . '" data-mode-input>';
+			self::switch_html( 'admin_mode_switch', $caps['replace'] ? __( 'Usa l\'email LU3G', 'lu3g-form-manager' ) : __( 'Manda anche l\'email LU3G', 'lu3g-form-manager' ), 'lu3g' === $a['mode'] );
+			echo '</div>';
+
+			echo '<div class="fm-card"><h3>' . esc_html( $caps['override'] ? sprintf( /* translators: %s: plugin */ __( 'Destinatari e mittente (per l\'email di %s e per quella LU3G)', 'lu3g-form-manager' ), $label ) : __( 'Destinatari e mittente dell\'email LU3G', 'lu3g-form-manager' ) ) . '</h3>';
+			echo '<p class="fm-help">' . esc_html( $caps['override'] ? sprintf( /* translators: %s: plugin */ __( 'Vuoto: resta quello impostato in %1$s. Puoi usare i valori del modulo, es. %2$s.', 'lu3g-form-manager' ), $label, $em ) : sprintf( /* translators: %s: segnaposto */ __( 'Vuoto "A": i destinatari del modulo (se sono indirizzi) o l\'email dell\'amministratore del sito. Puoi usare i valori del modulo, es. %s.', 'lu3g-form-manager' ), $em ) ) . '</p><div class="fm-grid">';
+			self::input( 'admin[to]', __( 'A', 'lu3g-form-manager' ), $a['to'], '' !== $native ? $native : get_option( 'admin_email' ) );
+			self::input( 'admin[subject]', __( 'Oggetto', 'lu3g-form-manager' ), $a['subject'], 'Nuova richiesta da {{form_name}}' );
+			self::input( 'admin[from_email]', __( 'Da (email)', 'lu3g-form-manager' ), $a['from_email'], get_option( 'admin_email' ) );
+			self::input( 'admin[from_name]', __( 'Da (nome)', 'lu3g-form-manager' ), $a['from_name'], get_bloginfo( 'name' ) );
+			self::input( 'admin[reply_to]', __( 'Rispondi a', 'lu3g-form-manager' ), $a['reply_to'], $em );
+			self::input( 'admin[cc]', __( 'Cc', 'lu3g-form-manager' ), $a['cc'] );
+			self::input( 'admin[bcc]', 'wpforms' === $src ? __( 'Ccn (solo email LU3G)', 'lu3g-form-manager' ) : __( 'Ccn', 'lu3g-form-manager' ), $a['bcc'] );
+			echo '</div></div>';
+			self::editor( 'admin', $a, $form );
+
+			$u      = $cfg['user'];
+			$emails = self::email_fields( $form );
+			echo '<div class="fm-card fm-card--switch"><div><h3>' . esc_html__( 'Email di conferma a chi compila, col template LU3G', 'lu3g-form-manager' ) . '</h3><p class="fm-help">' . esc_html__( 'Parte dopo ogni invio verso l\'indirizzo scritto nel modulo.', 'lu3g-form-manager' ) . ( 'cf7' === $src ? ' ' . esc_html__( 'Sostituisce "Mail (2)" di Contact Form 7.', 'lu3g-form-manager' ) : '' ) . '</p></div>';
+			self::switch_html( 'user[enabled]', __( 'Attiva', 'lu3g-form-manager' ), $u['enabled'] );
+			echo '</div><div class="fm-card"><div class="fm-grid">';
+			echo '<label class="fm-field"><span>' . esc_html__( 'Invia all\'indirizzo del campo', 'lu3g-form-manager' ) . '</span><select name="user[to_field]">';
+			echo '<option value="">' . esc_html__( 'Il primo campo email del modulo', 'lu3g-form-manager' ) . '</option>';
+			foreach ( $form['fields'] as $f ) {
+				printf( '<option value="%1$s" %2$s>%3$s</option>', esc_attr( $f['id'] ), selected( $u['to_field'], $f['id'], false ), esc_html( $f['label'] . ( 'email' === $f['type'] ? ' (email)' : '' ) ) );
+			}
+			echo '</select>' . ( $emails ? '' : '<small class="fm-help">' . esc_html__( 'Nessun campo di tipo email riconosciuto: scegli il campo che contiene l\'indirizzo.', 'lu3g-form-manager' ) . '</small>' ) . '</label>';
+			self::input( 'user[subject]', __( 'Oggetto', 'lu3g-form-manager' ), $u['subject'], 'Abbiamo ricevuto la tua richiesta', true );
+			self::input( 'user[from_email]', __( 'Da (email)', 'lu3g-form-manager' ), $u['from_email'], get_option( 'admin_email' ) );
+			self::input( 'user[from_name]', __( 'Da (nome)', 'lu3g-form-manager' ), $u['from_name'], get_bloginfo( 'name' ) );
+			self::input( 'user[reply_to]', __( 'Rispondi a', 'lu3g-form-manager' ), $u['reply_to'], '' );
+			echo '</div></div>';
+			self::editor( 'user', $u, $form );
+		}
+
+		if ( 'redirect' === $tab ) {
+			$current = (string) $cfg['redirect'];
+			echo '<div class="fm-card fm-ty"><div class="fm-card__head"><h3>' . esc_html__( 'Thank you page', 'lu3g-form-manager' ) . '</h3><span class="fm-pill ' . ( '' !== $current ? 'fm-pill--brand' : '' ) . '">' . esc_html( '' !== $current ? __( 'Impostata qui', 'lu3g-form-manager' ) : __( 'Nessuna', 'lu3g-form-manager' ) ) . '</span></div>';
+			if ( ! $caps['redirect'] ) {
+				/* translators: %s: plugin */
+				echo '<p class="fm-help">' . esc_html( sprintf( __( 'Con %s la thank you page non si può impostare da qui.', 'lu3g-form-manager' ), $label ) ) . '</p></div>';
+			} else {
+				/* translators: %s: plugin */
+				echo '<p class="fm-help">' . esc_html( sprintf( __( 'Dopo l\'invio riuscito il visitatore va a questa pagina, al posto del messaggio di conferma di %s. Vuoto: resta il comportamento del modulo. Puoi aggiungere i valori del modulo, es. ?nome={{nome}}.', 'lu3g-form-manager' ), $label ) ) . '</p>';
+				$pages = get_pages( array( 'post_status' => 'publish', 'number' => 500, 'sort_column' => 'post_title' ) );
+				echo '<div class="fm-grid"><label class="fm-field fm-field--wide"><span>' . esc_html__( 'Pagina del sito', 'lu3g-form-manager' ) . '</span><select data-ty-pick><option value="">' . esc_html__( '— Scegli una pagina —', 'lu3g-form-manager' ) . '</option>';
+				foreach ( (array) $pages as $pg ) {
+					$url = get_permalink( $pg );
+					printf( '<option value="%1$s" %2$s>%3$s</option>', esc_attr( $url ), selected( $current, $url, false ), esc_html( ( '' !== $pg->post_title ? $pg->post_title : '#' . $pg->ID ) . ' — ' . (string) wp_parse_url( $url, PHP_URL_PATH ) ) );
+				}
+				echo '</select></label>';
+				printf( '<label class="fm-field fm-field--wide"><span>%1$s</span><input type="text" name="redirect" value="%2$s" placeholder="%3$s" spellcheck="false"></label>', esc_html__( 'Indirizzo della thank you page', 'lu3g-form-manager' ), esc_attr( $current ), esc_attr( home_url( '/grazie/' ) ) );
+				echo '</div></div>';
+			}
+		}
+
+		if ( 'webhook' === $tab ) {
+			$w = $cfg['webhook'];
+			$g = LU3G_FM_Settings::general();
+			echo '<div class="fm-card"><h3>' . esc_html__( 'Webhook', 'lu3g-form-manager' ) . '</h3><p class="fm-help">' . esc_html__( 'A ogni invio i dati del modulo partono in JSON verso questo indirizzo (come per i form di Elementor collegati a CRM, SaveMyLeads, Make…). Ogni chiamata finisce nel log qui sotto.', 'lu3g-form-manager' ) . '</p><div class="fm-grid">';
+			$modes = array(
+				/* translators: %s: URL del webhook generale */
+				'default' => $g['webhook_enabled'] && '' !== $g['webhook_url'] ? sprintf( __( 'Quello generale (%s)', 'lu3g-form-manager' ), wp_parse_url( $g['webhook_url'], PHP_URL_HOST ) ) : __( 'Quello generale (ora spento, in Impostazioni)', 'lu3g-form-manager' ),
+				'custom'  => __( 'Uno solo per questo modulo', 'lu3g-form-manager' ),
+				'off'     => __( 'Nessuno', 'lu3g-form-manager' ),
+			);
+			echo '<label class="fm-field"><span>' . esc_html__( 'Webhook da usare', 'lu3g-form-manager' ) . '</span><select name="webhook[mode]">';
+			foreach ( $modes as $k => $l ) {
+				printf( '<option value="%1$s" %2$s>%3$s</option>', esc_attr( $k ), selected( $w['mode'], $k, false ), esc_html( $l ) );
+			}
+			echo '</select></label>';
+			echo '<label class="fm-field"><span>' . esc_html__( 'Metodo', 'lu3g-form-manager' ) . '</span><select name="webhook[method]">';
+			foreach ( array( 'POST', 'PUT', 'PATCH', 'GET' ) as $m ) {
+				printf( '<option value="%1$s" %2$s>%1$s</option>', esc_attr( $m ), selected( $w['method'], $m, false ) );
+			}
+			echo '</select></label>';
+			self::input( 'webhook[url]', __( 'URL (solo con "Uno solo per questo modulo")', 'lu3g-form-manager' ), $w['url'], 'https://', true );
+			echo '</div></div>';
+		}
+
+		echo '<div class="fm-savebar" data-savebar><span>' . esc_html__( 'Modifiche non salvate', 'lu3g-form-manager' ) . '</span><button type="submit" class="fm-btn fm-btn--primary" data-save>' . esc_html__( 'Salva', 'lu3g-form-manager' ) . '</button></div>';
 		echo '<script type="application/json" data-form-cfg>' . wp_json_encode( $cfg ) . '</script>';
 		echo '</form>';
 
@@ -493,6 +668,9 @@ final class LU3G_FM_Admin {
 	 *                                          inactive (indirizzo in Elementor ma azione Redirect spenta), none.
 	 */
 	public static function thank_you( array $form, array $cfg ) {
+		if ( 'elementor' !== ( $form['source'] ?? 'elementor' ) ) {
+			return '' !== (string) $cfg['redirect'] ? array( 'url' => (string) $cfg['redirect'], 'source' => 'lu3g' ) : array( 'url' => '', 'source' => 'none' );
+		}
 		$el      = $form['elementor'];
 		$has     = in_array( 'redirect', (array) $form['actions'], true );
 		$own     = (string) $cfg['redirect'];
@@ -522,6 +700,14 @@ final class LU3G_FM_Admin {
 	 * registrata nel log.
 	 */
 	public static function webhook_cell( array $form, $hook, $st ) {
+		if ( 'elementor' !== ( $form['source'] ?? 'elementor' ) ) {
+			if ( ! $hook ) {
+				return '<div class="fm-hooks"><span class="fm-hook fm-muted">' . esc_html__( 'Nessuno', 'lu3g-form-manager' ) . '</span></div>';
+			}
+			$host = (string) wp_parse_url( $hook['url'], PHP_URL_HOST );
+			$last = ! $st ? '' : ( $st['ok'] ? ' <span class="fm-pill fm-pill--ok">OK</span>' : ' <span class="fm-pill fm-pill--err">' . esc_html( $st['code'] ? 'HTTP ' . $st['code'] : __( 'Errore', 'lu3g-form-manager' ) ) . '</span>' );
+			return '<div class="fm-hooks"><span class="fm-hook" title="' . esc_attr( $hook['url'] ) . '">' . esc_html( preg_replace( '/^www\./', '', $host ) ) . ' <span class="fm-pill fm-pill--info">' . esc_html( 'default' === $hook['source'] ? __( 'Generale', 'lu3g-form-manager' ) : __( 'Del modulo', 'lu3g-form-manager' ) ) . '</span>' . $last . '</span></div>';
+		}
 		$el   = $form['elementor'] ?? array();
 		$url  = (string) ( $el['webhook'] ?? '' );
 		$on   = in_array( 'webhook', (array) ( $form['actions'] ?? array() ), true );
@@ -952,9 +1138,10 @@ final class LU3G_FM_Admin {
 
 		switch ( $op ) {
 			case 'rescan':
-				$c = LU3G_FM_Scanner::scan();
+				LU3G_FM_Scanner::scan();
+				$n = count( LU3G_FM_Scanner::forms() );
 				/* translators: %d: numero di form */
-				wp_send_json_success( array( 'message' => sprintf( _n( 'Trovato %d form.', 'Trovati %d form.', count( $c['forms'] ), 'lu3g-form-manager' ), count( $c['forms'] ) ) ) );
+				wp_send_json_success( array( 'message' => sprintf( _n( 'Trovato %d form.', 'Trovati %d form.', $n, 'lu3g-form-manager' ), $n ) ) );
 				break;
 
 			case 'save_form':
@@ -1037,6 +1224,7 @@ final class LU3G_FM_Admin {
 
 			case 'elementor_save':
 				self::need( $form );
+				self::need_elementor( $form );
 				$changes = isset( $data['changes'] ) && is_array( $data['changes'] ) ? $data['changes'] : array();
 				if ( isset( $changes['submit_actions'] ) ) {
 					// Le azioni non gestite qui (es. Mailchimp) restano come sono.
@@ -1054,6 +1242,7 @@ final class LU3G_FM_Admin {
 
 			case 'elementor_undo':
 				self::need( $form );
+				self::need_elementor( $form );
 				$r = LU3G_FM_Elementor_Editor::undo( $form['post_id'], $form['element_id'] );
 				if ( is_wp_error( $r ) ) {
 					wp_send_json_error( array( 'message' => $r->get_error_message() ) );
@@ -1065,6 +1254,7 @@ final class LU3G_FM_Admin {
 			case 'ty_save':
 			case 'ty_remove':
 				self::need( $form );
+				self::need_elementor( $form );
 				$cur  = LU3G_FM_Elementor_Editor::get( $form['post_id'], $form['element_id'] );
 				$acts = $cur ? (array) $cur['values']['submit_actions'] : array( 'email' );
 				if ( 'ty_save' === $op ) {
@@ -1173,6 +1363,13 @@ final class LU3G_FM_Admin {
 		$cfg['redirect'] = '';
 		LU3G_FM_Settings::save_form( $key, $cfg );
 		LU3G_FM_Scanner::scan();
+	}
+
+	/** Operazioni che scrivono nel form di Elementor: solo per i form di Elementor, con Elementor Pro attivo. */
+	private static function need_elementor( $form ) {
+		if ( 'elementor' !== ( $form['source'] ?? 'elementor' ) || ! defined( 'ELEMENTOR_PRO_VERSION' ) ) {
+			wp_send_json_error( array( 'message' => __( 'Questa modifica vale solo per i form di Elementor.', 'lu3g-form-manager' ) ) );
+		}
 	}
 
 	private static function need( $form ) {

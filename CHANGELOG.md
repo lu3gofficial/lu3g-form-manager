@@ -1,5 +1,16 @@
 # Registro delle modifiche
 
+## 1.8.0
+- **Form anche fuori da Elementor.** Il pannello trova e gestisce i moduli di **Contact Form 7, JetFormBuilder, WPForms, Gravity Forms e Fluent Forms**, accanto a quelli di Elementor. Nell'elenco ogni modulo ha il nome del suo plugin e il link per aprirlo nel suo editor.
+- A ogni invio riuscito: **richiesta salvata** (Richieste, dettaglio, export CSV, cestino), **webhook LU3G** (quello generale delle Impostazioni o uno del modulo, con log e Reinvia), **email LU3G** all'amministratore e di conferma a chi compila, **thank you page** scelta dal pannello (anche con i valori del modulo, es. `?nome={{your-name}}`).
+- Cosa si può fare con ogni plugin:
+  - *Contact Form 7*: email LU3G al posto di quelle di CF7 (Mail (2) resta se la conferma LU3G è spenta); destinatari, oggetto, mittente, Cc, Ccn e Rispondi a cambiati da qui; thank you page.
+  - *WPForms*: email LU3G al posto delle notifiche; destinatari, oggetto, mittente, Rispondi a e Cc della prima notifica cambiati da qui; thank you page.
+  - *Gravity Forms*: email LU3G al posto delle notifiche; thank you page. Scritto sulla documentazione ufficiale, non ancora provato su un sito.
+  - *JetFormBuilder* e *Fluent Forms*: le loro email restano, quella LU3G parte in più; thank you page.
+- **Elementor Pro non è più obbligatorio**: basta uno dei plugin di moduli. L'avviso compare solo se non ce n'è nessuno. Con Elementor Pro tutto funziona come prima.
+- Le chiavi dei nuovi moduli sono `<plugin>:<id>` (es. `cf7:123`), nelle richieste, nel webhook (`form.key`) e nell'export.
+
 ## 1.7.1
 - Corretto: nelle richieste dei **form nuovi di Elementor (v4, atomici)** al posto dei nomi dei campi comparivano codici come `1e667af7`. Ora si legge l'etichetta di ogni campo dalla pagina: nel dettaglio e nell'export CSV, anche per le richieste già ricevute e per quelle nel cestino.
 - Un'etichetta troppo lunga (es. il testo della privacy) lascia il posto al nome del campo; l'asterisco dei campi obbligatori non si riporta.

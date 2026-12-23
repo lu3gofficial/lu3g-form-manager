@@ -3,17 +3,19 @@ Contributors: lu3g
 Requires at least: 6.0
 Tested up to: 7.1
 Requires PHP: 7.4
-Requires Plugins: elementor
-Stable tag: 1.7.1
+Stable tag: 1.8.0
 License: GPLv2 or later
 
-Tutti i form di Elementor Pro in un unico pannello: destinatari, thank you page, webhook, richieste ed email personalizzate.
+Tutti i form del sito in un unico pannello (Elementor Pro, Contact Form 7, JetFormBuilder, WPForms, Gravity Forms, Fluent Forms): destinatari, thank you page, webhook, richieste ed email personalizzate.
 
 == Description ==
 
-Gestisce i form di Elementor Pro senza aprire Elementor. Richiede Elementor Pro (email personalizzate: 4.0.3 o successivo). Compatibile con Multisite.
+Gestisce i form del sito senza aprire i loro editor: Elementor Pro (email personalizzate: 4.0.3 o successivo), Contact Form 7, JetFormBuilder, WPForms, Gravity Forms e Fluent Forms. Basta uno di questi. Compatibile con Multisite.
 
 == Changelog ==
+
+= 1.8.0 =
+* Form anche fuori da Elementor: Contact Form 7, JetFormBuilder, WPForms, Gravity Forms e Fluent Forms, con richieste salvate, webhook, email LU3G e thank you page. Elementor Pro non è più obbligatorio.
 
 = 1.7.1 =
 * Richieste: i form nuovi di Elementor (v4) mostrano i nomi dei campi al posto dei codici, anche nelle richieste già ricevute e nel CSV.
